@@ -110,7 +110,7 @@ on conflict (id) do nothing;
 
 -- tabelle che NON appartengono a un'impresa
 create or replace function public.tabelle_comuni() returns text[]
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select array['aziende','membri','abbonamenti','gestori','servizio','modello_conti_economici',
                'archivi','archivi_figli','permessi_archivi','collaboratori']
 $$;
