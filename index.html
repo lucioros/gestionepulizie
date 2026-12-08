@@ -368,13 +368,24 @@ const NAV=[["oggi","Oggi",[["oggi","Oggi"]]],
            ["fatture","Fatture",[["vendite","Vendita"],["acquisti","Acquisto"],["fornitori","Fornitori"]]],
            ["gare","Gare",[["gare","Gare e offerte"],["bandi","Bandi suggeriti"],["docimpresa","Documenti impresa"],["costilavoro","Costo del lavoro"],["modelli","Modelli"],["garestat","Statistiche"]]],
            ["contabilita","Incassi e contabilità",[["primanota","Prima nota"],["partite","Partite aperte"],["scadenzario","Scadenzario"],["contoeco","Conto economico"],["mastrini","Mastrini e IVA"],["pianoconti","Piano dei conti"]]],
-           ["impostazioni","Impostazioni",[["impostazioni","Generali e app dipendenti"],["pagamenti","Tipi di pagamento"],["collaboratori","Collaboratori"]]]];
+           ["impostazioni","Impostazioni",[["impostazioni","Generali e app dipendenti"],["pagamenti","Tipi di pagamento"],["collaboratori","Collaboratori"],["abbonamento","Abbonamento"],["gestione","Gestione servizio"]]]];
 // collaboratori: entrano con nome utente e password e vedono solo i moduli assegnati dal titolare
 const MODULI_COLLAB=[["lavori","Lavori e turni","pianificazione, agenda dei dipendenti, qualità"],["clienti","Clienti","clienti, sedi, amministratori, preventivi"],["personale","Personale","dipendenti, assenze, timbrature"],["fatture","Fatture","vendita, acquisto, fornitori, fattura elettronica"],["gare","Gare","gare d'appalto e bandi"],["contabilita","Incassi e contabilità","prima nota, partite aperte, scadenzario, conto economico"]];
 const isTit=()=>!profilo||profilo.ruolo==="titolare";
 const puoGrp=g=>g==="oggi"||isTit()||(g!=="impostazioni"&&(profilo.moduli||[]).includes(g));
 const puoTab=t=>puoGrp(gruppoDi(t)[0]);
 const navAttivo=()=>NAV.filter(g=>(g[0]!=="gare"||moduloOn("gare"))&&puoGrp(g[0]));
+// ---------- più imprese: abbonamenti per modulo (base, fatture, contabilita, gare) ----------
+const multi=()=>!!(profilo&&profilo.azienda);
+const MOD_GRUPPO={oggi:"base",lavori:"base",clienti:"base",personale:"base",impostazioni:"base",fatture:"fatture",contabilita:"contabilita",gare:"gare"};
+const MODULI_ABB=[["base","Base","Oggi, clienti e sedi, preventivi, personale, lavori e turni, agenda e app dei dipendenti, timbrature, qualit\u00e0, collaboratori"],
+  ["fatture","Fatturazione","Fatture di vendita e d'acquisto, fornitori, fattura elettronica"],
+  ["contabilita","Contabilit\u00e0","Incassi, prima nota, partite aperte, scadenzario, conto economico. Richiede la Fatturazione"],
+  ["gare","Gare d'appalto","Gare, bandi suggeriti, calcolo dell'offerta, documenti, statistiche"]];
+const abb=m=>((profilo&&profilo.abbonamenti)||[]).find(a=>a.modulo===m);
+const modAttivo=m=>!multi()||!!(abb(m)&&abb(m).attivo);
+// schede visibili: Abbonamento solo con più imprese, Gestione servizio solo a chi gestisce il servizio
+const schedaOk=k=>k==="gestione"?!!(profilo&&profilo.gestore&&multi()):k==="abbonamento"?multi()&&isTit():true;
 const gruppoDi=t=>t==="gara"?NAV.find(g=>g[0]==="gare"):NAV.find(g=>g[2].some(x=>x[0]===t))||NAV[0];
 const ultimaScheda={};
 const GIORNI=["Lun","Mar","Mer","Gio","Ven","Sab","Dom"];
@@ -531,7 +542,8 @@ weekStart=monday(today()); fattMese=monthKey(today());
 function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,3400)}
 function errMsg(e){
   const c=e&&e.code, m=String(e&&e.message||"");
-  if(c==="42501"||/row-level security/i.test(m))return"Non hai i permessi per modificare questi dati.";
+  if(/non è attivo/.test(m))return m;
+  if(c==="42501"||/row-level security/i.test(m))return multi()?"Non puoi modificare questi dati: il modulo non è attivo nel tuo abbonamento, oppure non hai i permessi.":"Non hai i permessi per modificare questi dati.";
   if(/Failed to fetch|NetworkError|network/i.test(m))return"Connessione assente: la modifica non è stata salvata. Riprova quando sei online.";
   if(/JWT|expired/i.test(m))return"Sessione scaduta: esci e rientra.";
   return"Salvataggio non riuscito: "+(m||"errore sconosciuto");
@@ -1061,16 +1073,16 @@ function render(){
   if(mode!=="db"){ $("#nav").innerHTML=""; $("#foot").innerHTML=""; $("#main").innerHTML=authView(); return }
   const al=alerts().filter(x=>puoTab(x[2])); const bad=al.filter(x=>x[0]==="bad").length;
   if(!moduloOn("gare")&&gruppoDi(tab)[0]==="gare")tab="oggi";
-  if(!puoTab(tab))tab="oggi";
+  if(!puoTab(tab)||!schedaOk(tab))tab="oggi";
   const G=gruppoDi(tab); ultimaScheda[G[0]]=tab==="gara"?"gare":tab;
   $("#nav").innerHTML=navAttivo().map(([g,l])=>`<button data-grp="${g}" ${G[0]===g?'aria-current="page"':""}>${l}${g==="oggi"&&bad?`<span class="badge">${bad}</span>`:""}</button>`).join("");
   $("#foot").innerHTML=isTit()?`<span>${esc(me&&me.email||"")}</span><button class="btn small" data-act="logout">Esci</button>`:`<span>${esc(profilo.nome||"")}<br><span class="muted">${esc(profilo.utente||"")}</span></span><button class="btn small" data-act="miapw">Cambia password</button><button class="btn small" data-act="logout">Esci</button>`;
   const m=$("#main");
   const empty=!S.clienti.length&&!S.sedi.length&&!S.operatori.length&&!S.fornitori.length;
-  if(empty&&isTit()&&["oggi","piano","clienti"].includes(tab)){m.innerHTML=emptyView();return}
-  const V={collaboratori:vCollaboratori,gare:vGare,bandi:vBandi,gara:vGara,docimpresa:vDocImpresa,costilavoro:vCostiLavoro,modelli:vModelli,garestat:vGareStat,contoeco:vContoEconomico,pianoconti:vPianoConti,amministratori:vAmministratori,scadenzario:vScadenzario,pagamenti:vPagamenti,impostazioni:vImpostazioni,oggi:vOggi,piano:vPiano,agenda:vAgenda,clienti:vClienti,personale:vPersonale,preventivi:vPreventivi,qualita:vQualita,vendite:vVendite,acquisti:vAcquisti,fornitori:vFornitori,primanota:vPrimaNota,partite:vPartite,mastrini:vMastrini};
-  const sub=G[2].length>1?`<div class="subnav" role="navigation" aria-label="${esc(G[1])}">${G[2].map(([k,l])=>`<button data-tab="${k}" ${tab===k||(tab==="gara"&&k==="gare")?'aria-current="page"':""}>${esc(l)}</button>`).join("")}</div>`:"";
-  m.innerHTML=sub+V[tab](al);
+  if(empty&&isTit()&&["oggi","piano","clienti"].includes(tab)){m.innerHTML=avvisoAbb(G[0])+emptyView();return}
+  const V={abbonamento:vAbbonamento,gestione:vGestione,collaboratori:vCollaboratori,gare:vGare,bandi:vBandi,gara:vGara,docimpresa:vDocImpresa,costilavoro:vCostiLavoro,modelli:vModelli,garestat:vGareStat,contoeco:vContoEconomico,pianoconti:vPianoConti,amministratori:vAmministratori,scadenzario:vScadenzario,pagamenti:vPagamenti,impostazioni:vImpostazioni,oggi:vOggi,piano:vPiano,agenda:vAgenda,clienti:vClienti,personale:vPersonale,preventivi:vPreventivi,qualita:vQualita,vendite:vVendite,acquisti:vAcquisti,fornitori:vFornitori,primanota:vPrimaNota,partite:vPartite,mastrini:vMastrini};
+  const sub=G[2].length>1?`<div class="subnav" role="navigation" aria-label="${esc(G[1])}">${G[2].filter(([k])=>schedaOk(k)).map(([k,l])=>`<button data-tab="${k}" ${tab===k||(tab==="gara"&&k==="gare")?'aria-current="page"':""}>${esc(l)}</button>`).join("")}</div>`:"";
+  m.innerHTML=sub+avvisoAbb(G[0])+V[tab](al);
   schedeTabelle(m);
   const att=$("#nav [aria-current=page]"); if(att&&att.scrollIntoView&&innerWidth<=900)att.scrollIntoView({block:"nearest",inline:"nearest"});
   // scheda attiva visibile anche quando le schede non stanno tutte sullo schermo
@@ -1312,8 +1324,8 @@ function vImpostazioni(){
     <p class="note">"Importa dati" carica il file esportato dall'app su Claude (o un backup di questa app). I record con lo stesso codice vengono sovrascritti. "Esporta dati" salva una copia completa sul tuo computer: fallo ogni tanto come backup.</p>
     <div class="actions">${hasExamples()?'<button class="btn" data-act="rmEx">Rimuovi dati di esempio</button>':'<button class="btn" data-act="loadEx">Carica dati di esempio</button>'}</div></section>
     ${fePanel()}
-    <section class="panel"><h2>Moduli</h2><div class="chips"><label><input type="checkbox" id="modGare" ${moduloOn("gare")?"checked":""}> Gare d'appalto</label></div>
-    <p class="note">Gare pubbliche e richieste di offerta: scadenze, documenti, calcolo dell'offerta con il costo del lavoro, esiti e statistiche. Spento, il menu Gare sparisce e il database blocca i suoi dati, che restano conservati. Nella versione per più aziende lo attiverà il fornitore dell'app per ogni azienda, secondo l'abbonamento.</p></section>
+    ${multi()?`<section class="panel"><h2>Moduli</h2><p class="note">I moduli attivi dipendono dall'abbonamento della tua impresa: <a href="#" data-tab="abbonamento">vedi l'abbonamento</a>.</p></section>`:`<section class="panel"><h2>Moduli</h2><div class="chips"><label><input type="checkbox" id="modGare" ${moduloOn("gare")?"checked":""}> Gare d'appalto</label></div>
+    <p class="note">Gare pubbliche e richieste di offerta: scadenze, documenti, calcolo dell'offerta con il costo del lavoro, esiti e statistiche. Spento, il menu Gare sparisce e il database blocca i suoi dati, che restano conservati. Nella versione per più aziende lo attiverà il fornitore dell'app per ogni azienda, secondo l'abbonamento.</p></section>`}
     ${docsN>0?`<section class="panel"><h2>Vecchia tabella "docs"</h2><p class="note">Contiene ancora ${docsN} record del vecchio formato, già trasferiti nelle nuove tabelle. Non viene più usata. Se qualche record non era stato trasferito puoi ripetere il trasferimento: vengono aggiunti solo i record che mancano, quelli già nelle nuove tabelle non vengono toccati.</p><div class="actions"><button class="btn" data-act="rimigra">Ripeti il trasferimento</button></div></section>`:""}
     <section class="panel"><h2>Account</h2><p class="note">Sei entrato come <b>${esc(me&&me.email||"")}</b>, titolare. Per cambiare password usa "Password dimenticata" nella pagina di accesso.</p><p class="note">Per dare accesso ad altre persone, ognuna solo su alcuni moduli: <a href="#" data-tab="collaboratori">Collaboratori</a>.</p></section></div></div>`;
 }
@@ -1407,6 +1419,125 @@ async function salvaMiaPassword(btn){
   btn.disabled=true; const {error}=await sb.auth.updateUser({password:a}); btn.disabled=false;
   if(error){$("#ferr").textContent=traduci(error.message);return}
   closeAll(); toast("Password cambiata");
+}
+// ---------- più imprese: registrazione, abbonamento, gestione del servizio ----------
+const NOME_MOD=k=>(MODULI_ABB.find(x=>x[0]===k)||[k,k])[1];
+function statoAbb(a){
+  if(!a)return ['Non attivo',''];
+  if(a.stato==="sospeso")return ['Sospeso','bad'];
+  if(!a.attivo)return ['Scaduto il '+dShort(a.scade),'bad'];
+  if(String(a.scade)>="2099-01-01")return ['Attivo','ok'];
+  return a.stato==="prova"?['In prova fino al '+dShort(a.scade),'acc']:['Attivo fino al '+dShort(a.scade),'ok'];
+}
+function registraView(){
+  const em=me&&me.email||"", lk=(u,t)=>u?`<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`:t;
+  return `<div class="authbox panel"><h1>Registra la tua impresa</h1><p class="muted">Account: ${esc(em)}</p><form id="regForm" novalidate>
+    <div class="fld"><label for="r_rag">Ragione sociale</label><input id="r_rag" autocomplete="organization"></div>
+    <div class="fld"><label for="r_piva">Partita IVA</label><input id="r_piva" inputmode="numeric" maxlength="13" autocomplete="off"></div>
+    <div class="fld"><label class="radiorow"><input type="checkbox" id="r_ok" style="width:auto;flex:none"><span>Ho letto e accetto le ${lk(CFG.condizioniUrl,"condizioni di servizio")} e l'${lk(CFG.privacyUrl,"accordo sul trattamento dei dati personali")}</span></label></div>
+    <p class="err" id="r_err" role="alert"></p>
+    <div class="actions"><button class="btn primary" type="button" data-act="registra">Inizia la prova gratuita</button><button class="btn ghost" type="button" data-act="logout">Esci</button></div>
+    <p class="note">Per ${provaGiorni} giorni hai tutti i moduli: lavori e turni, personale, clienti, fatture, contabilità e gare d'appalto. Alla fine scegli quali attivare; quelli non attivati restano consultabili ma non modificabili.</p>
+    <p class="note">Se la tua impresa è già registrata, chiedi al titolare di darti un accesso da collaboratore.</p></form></div>`;
+}
+async function registraImpresa(btn){
+  const err=$("#r_err"); err.textContent="";
+  const rag=$("#r_rag").value.trim(), piva=$("#r_piva").value.replace(/\s/g,""), ok=$("#r_ok").checked;
+  if(!rag){err.textContent="Scrivi la ragione sociale.";return}
+  if(!/^\d{11}$/.test(piva)){err.textContent="La partita IVA deve avere 11 cifre.";return}
+  if(!ok){err.textContent="Per continuare accetta le condizioni di servizio e l'accordo sul trattamento dei dati.";return}
+  btn.disabled=true; btn.textContent="Registrazione in corso…";
+  const {error}=await sb.rpc("registra_azienda",{p_ragione:rag,p_piva:piva,p_accetto:true});
+  if(error){btn.disabled=false; btn.textContent="Inizia la prova gratuita"; err.textContent=msgRpc(error); return}
+  const {data:{session}}=await sb.auth.getSession(); return enter(session);
+}
+// avviso in cima alle pagine: prova in corso, modulo scaduto o non attivo
+function avvisoAbb(grp){
+  if(!multi()||(profilo.azienda&&profilo.azienda.protetta))return "";
+  const m=MOD_GRUPPO[grp]||"base", a=abb(m), base=abb("base"), link=isTit()?' <a href="#" data-tab="abbonamento">Vedi l\'abbonamento</a>':"";
+  if(base&&!base.attivo){
+    const canc=addDays(parse(base.scade),+(profilo.cancellazione||60));
+    return `<div class="banner-err" style="margin-bottom:12px"><b>L'abbonamento è scaduto il ${dShort(base.scade)}:</b> il gestionale è in sola lettura. Senza rinnovo i dati verranno cancellati dal ${dShort(iso(canc))}.${link}</div>`;
+  }
+  if(m!=="base"&&!(a&&a.attivo))
+    return `<div class="banner-warn" style="margin-bottom:12px"><b>Il modulo ${esc(NOME_MOD(m))} non è attivo:</b> i dati restano consultabili ma non si possono modificare.${link}</div>`;
+  if(grp==="oggi"&&base&&base.stato==="prova"){
+    const g=giorniA(base.scade);
+    return `<div class="banner-warn" style="margin-bottom:12px"><b>Prova gratuita: ${g<=0?"ultimo giorno":g===1?"manca 1 giorno":"mancano "+g+" giorni"}</b> (fino al ${dShort(base.scade)}).${link}</div>`;
+  }
+  return "";
+}
+function vAbbonamento(){
+  const az=profilo.azienda||{}, base=abb("base");
+  const righe=MODULI_ABB.map(([k,l,d])=>{const a=abb(k), [st,cl]=statoAbb(a); return `<tr><td><b>${esc(l)}</b><div class="small muted">${esc(d)}</div></td><td><span class="pill ${cl}">${esc(st)}</span></td></tr>`}).join("");
+  const istr=profilo.pagamento?`<p style="white-space:pre-wrap">${esc(profilo.pagamento)}</p>`:`<p class="note">Per attivare o rinnovare i moduli contatta chi ti ha fornito il gestionale. I moduli si attivano appena il pagamento è registrato.</p>`;
+  return head("Abbonamento",esc(az.nome||""),"")+
+   `<div class="grid2"><section class="panel"><h2>Moduli</h2><div class="tablewrap"><table><thead><tr><th>Modulo</th><th>Stato</th></tr></thead><tbody>${righe}</tbody></table></div>
+    <p class="note">Un modulo scaduto resta consultabile in sola lettura. ${base&&!az.protetta?`Se scadono tutti, dopo ${profilo.cancellazione||60} giorni i dati dell'impresa vengono cancellati.`:""}</p></section>
+    <section class="panel"><h2>Come attivare i moduli</h2>${istr}</section></div>`;
+}
+// --- gestione del servizio (solo chi gestisce il servizio)
+async function caricaGestione(){
+  const [a,sv]=await Promise.all([sb.rpc("gestione_aziende"),sb.from("servizio").select("prova_giorni,giorni_cancellazione,pagamento").maybeSingle()]);
+  UI.gest=a.error?[]:(a.data||[]); UI.gestErr=a.error?errMsg(a.error):""; UI.servizio=sv.data||{};
+  ver++; render();
+}
+function vGestione(){
+  if(UI.gest==null){ if(!vGestione._c){vGestione._c=1; caricaGestione().finally(()=>vGestione._c=0)} return head("Gestione servizio","Caricamento…","") }
+  const L=UI.gest, oggi=TODAY(), f=UI.gFiltro||"tutte";
+  const prova=a=>(a.abbonamenti||[]).some(x=>x.stato==="prova"&&x.attivo), pag=a=>(a.abbonamenti||[]).some(x=>x.stato==="attivo"&&x.attivo&&!a.protetta), scad=a=>!(a.abbonamenti||[]).some(x=>x.attivo);
+  const vis=L.filter(a=>f==="tutte"||(f==="prova"&&prova(a))||(f==="paganti"&&pag(a))||(f==="scadute"&&scad(a)));
+  const chip=(k,l,n)=>`<button class="btn small ${f===k?"primary":""}" data-gfiltro="${k}">${l} (${n})</button>`;
+  const pill=x=>{const [st,cl]=statoAbb(x); return `<span class="pill ${cl}" title="${esc(NOME_MOD(x.modulo))}: ${esc(st)}">${esc(NOME_MOD(x.modulo))}${x.attivo&&String(x.scade)<"2099"?" "+dShort(x.scade):""}</span>`};
+  const sv=UI.servizio||{};
+  return head("Gestione servizio",`${L.length} impres${L.length===1?"a":"e"} registrat${L.length===1?"a":"e"}`,"")+
+   (UI.gestErr?`<div class="banner-err">${esc(UI.gestErr)}</div>`:"")+
+   `<div class="actions" style="margin-bottom:12px">${chip("tutte","Tutte",L.length)}${chip("prova","In prova",L.filter(prova).length)}${chip("paganti","Paganti",L.filter(pag).length)}${chip("scadute","Scadute",L.filter(scad).length)}</div>
+   <section class="panel"><div class="tablewrap"><table><thead><tr><th>Impresa</th><th>Registrata</th><th>Ultimo accesso</th><th>Dipendenti</th><th>Moduli</th></tr></thead><tbody>${vis.map(a=>`<tr class="click" data-gaz="${esc(a.id)}"><td><b>${esc(a.ragione_sociale)}</b>${a.protetta?' <span class="pill">protetta</span>':""}<div class="small muted">${esc(a.piva||"")} · ${esc(a.email||"")}</div></td><td class="small">${dShort(String(a.creata_il).slice(0,10))}</td><td class="small">${a.ultimo_accesso?dShort(String(a.ultimo_accesso).slice(0,10)):'<span class="muted">mai</span>'}</td><td>${a.dipendenti||0}</td><td>${(a.abbonamenti||[]).map(pill).join(" ")}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nessuna impresa.</td></tr>'}</tbody></table></div></section>
+   <section class="panel"><h2>Impostazioni del servizio</h2><div class="grid2">
+    <div class="fld"><label for="sv_prova">Giorni di prova gratuita</label><input id="sv_prova" type="number" min="1" value="${esc(sv.prova_giorni||15)}"></div>
+    <div class="fld"><label for="sv_canc">Giorni dopo la scadenza prima di cancellare i dati</label><input id="sv_canc" type="number" min="7" value="${esc(sv.giorni_cancellazione||60)}"></div></div>
+    <div class="fld"><label for="sv_pag">Come pagare (lo vedono i titolari nella pagina Abbonamento)</label><textarea id="sv_pag" rows="4" placeholder="Es. bonifico a IBAN … intestato a …, causale: nome dell'impresa e moduli">${esc(sv.pagamento||"")}</textarea></div>
+    <div class="actions"><button class="btn primary" data-act="gestServ">Salva</button></div></section>`;
+}
+function apriGestAzienda(id){
+  const a=(UI.gest||[]).find(x=>x.id===id); if(!a)return; current={c:"gestaz",id};
+  const fine=iso(addDays(parse(TODAY()),365));
+  const righe=MODULI_ABB.map(([k,l])=>{const x=(a.abbonamenti||[]).find(y=>y.modulo===k)||{stato:"sospeso",scade:TODAY()}; return `<tr><td><b>${esc(l)}</b></td>
+    <td><select data-gm="${k}" class="gm-stato"><option value="prova" ${x.stato==="prova"?"selected":""}>In prova</option><option value="attivo" ${x.stato==="attivo"?"selected":""}>Attivo (pagato)</option><option value="sospeso" ${x.stato==="sospeso"?"selected":""}>Sospeso</option></select></td>
+    <td><input type="date" data-gmd="${k}" value="${esc(x.scade)}"></td><td><button type="button" class="btn small" data-gmanno="${k}" data-fine="${fine}">1 anno</button></td></tr>`}).join("");
+  modalShell(esc(a.ragione_sociale),`<form id="frm" novalidate><div class="mb">
+   <p class="full small muted">P.IVA ${esc(a.piva||"—")} · ${esc(a.email||"")} · registrata il ${dShort(String(a.creata_il).slice(0,10))} · ${a.membri} account · ${a.dipendenti} dipendenti · ${a.clienti} clienti</p>
+   <div class="full tablewrap"><table><thead><tr><th>Modulo</th><th>Stato</th><th>Scade il</th><th></th></tr></thead><tbody>${righe}</tbody></table></div>
+   <div class="full actions"><button type="button" class="btn" data-act="gestProva">Prolunga la prova di 15 giorni</button></div>
+   <div class="fld full"><label class="radiorow"><input type="checkbox" id="ga_prot" ${a.protetta?"checked":""}><span>Protetta: non viene mai cancellata in automatico</span></label></div>
+   <div class="fld full"><label for="ga_note">Note</label><textarea id="ga_note" rows="2">${esc(a.note||"")}</textarea></div>
+   <div class="err full" id="ferr"></div></div>
+   <div class="mf"><span></span><div class="actions"><button type="button" class="btn" data-close="1">Annulla</button><button type="button" class="btn primary" data-act="gestSalva">Salva</button></div></div></form>`);
+}
+async function salvaGestAzienda(btn){
+  const a=(UI.gest||[]).find(x=>x.id===current.id); if(!a)return; btn.disabled=true;
+  try{
+    for(const [k] of MODULI_ABB){
+      const st=$(`[data-gm="${k}"]`).value, sc=$(`[data-gmd="${k}"]`).value, x=(a.abbonamenti||[]).find(y=>y.modulo===k);
+      if(!sc)throw new Error("Indica la scadenza di ogni modulo");
+      if(x&&x.stato===st&&x.scade===sc)continue;
+      const {error}=await sb.rpc("gestione_abbonamento",{p_azienda:a.id,p_modulo:k,p_stato:st,p_scade:sc}); if(error)throw error;
+    }
+    const {error}=await sb.rpc("gestione_azienda",{p_azienda:a.id,p_protetta:$("#ga_prot").checked,p_note:$("#ga_note").value.trim()||null}); if(error)throw error;
+    closeAll(); UI.gest=null; ver++; render(); toast("Impresa aggiornata");
+  }catch(e){ btn.disabled=false; $("#ferr").textContent=msgRpc(e) }
+}
+async function prolungaProva(btn){
+  btn.disabled=true; const {error}=await sb.rpc("gestione_prolunga_prova",{p_azienda:current.id,p_giorni:15});
+  if(error){btn.disabled=false; $("#ferr").textContent=msgRpc(error); return}
+  closeAll(); UI.gest=null; ver++; render(); toast("Prova prolungata di 15 giorni");
+}
+async function salvaServizio(btn){
+  btn.disabled=true;
+  const {error}=await sb.rpc("gestione_servizio",{p_prova_giorni:+$("#sv_prova").value||15,p_giorni_cancellazione:+$("#sv_canc").value||60,p_pagamento:$("#sv_pag").value.trim()||null});
+  btn.disabled=false; if(error){toast(msgRpc(error));return}
+  UI.gest=null; ver++; render(); toast("Impostazioni del servizio salvate");
 }
 function vAgenda(){
   const ops=S.operatori.filter(o=>o.attivo!==false).sort((a,b)=>a.nome.localeCompare(b.nome));
@@ -2557,7 +2688,7 @@ function scegliFile(accept){ return new Promise(res=>{const i=document.createEle
 async function caricaAllegato(cartella,file){
   if(!storageOk()){toast("Spazio file non disponibile");return null}
   if(file.size>20*1024*1024){toast("Il file supera 20 MB");return null}
-  const nome=String(file.name||"file").replace(/[^\w.\-]+/g,"_").slice(-80), path=`${cartella}/${rid()}-${nome}`;
+  const nome=String(file.name||"file").replace(/[^\w.\-]+/g,"_").slice(-80), path=`${multi()?profilo.azienda.id+"/":""}${cartella}/${rid()}-${nome}`;
   const {error}=await sb.storage.from("allegati").upload(path,file,{upsert:false,contentType:file.type||undefined});
   if(error){toast("Caricamento non riuscito: "+(error.message||"errore"));return null}
   return {path,nome:file.name};
@@ -3716,7 +3847,7 @@ async function removeExamples(btn){
 /* ---------- eventi ---------- */
 function openMovimento(prefill){openForm("movimenti",null,prefill)}
 document.addEventListener("click",async e=>{
-  const el=e.target.closest("[data-coll],[data-bfil],[data-bando],[data-bstato],[data-bgara],[data-bcerca],[data-bprof],[data-bprofsave],[data-grp],[data-tab],[data-new],[data-edit],[data-mark],[data-week],[data-act],[data-close],[data-del],[data-newsede],[data-tosede],[data-incassa],[data-paga],[data-copytxt],[data-addrow],[data-rmrow],[data-autoalloc],[data-vstato],[data-astato],[data-pnconto],[data-editconto],[data-palato],[data-pasel],[data-abbina],[data-mastrino],[data-addnew],[data-tplrows],[data-turno],[data-pickop],[data-agop],[data-tbedit],[data-copyurl],[data-auth],[data-addscad],[data-rmscad],[data-ricalc],[data-sclato],[data-wiz],[data-wzconto],[data-wzall],[data-wzsave],[data-prsel],[data-prfatt],[data-prfattsel],[data-prpick],[data-ppcrea],[data-ammsel],[data-ammest],[data-ammlettera],[data-copylet],[data-fe],[data-fexml],[data-fecort],[data-fevedi],[data-fesalva],[data-impxok],[data-gara],[data-gfil],[data-gribreg],[data-gribsave],[data-garastato],[data-garaindietro],[data-gpconf],[data-cetog],[data-ceapri],[data-cevista],[data-cedet],[data-ceexp],[data-ceclass],[data-ceclsave],[data-cenuovo],[data-impg],[data-impgfile],[data-impgok],[data-garacalc],[data-garaesito],[data-garacli],[data-gform],[data-gvadd],[data-gvrm],[data-gpadd],[data-gprm],[data-gcsave],[data-gqadd],[data-gqrm],[data-gesave],[data-gksave],[data-gdocadd],[data-gdocrm],[data-gdocup],[data-docup],[data-fopen],[data-ggen],[data-mgen],[data-mup],[data-mrep],[data-mcopy],[data-livadd],[data-livrm]");
+  const el=e.target.closest("[data-gaz],[data-gfiltro],[data-gmanno],[data-coll],[data-bfil],[data-bando],[data-bstato],[data-bgara],[data-bcerca],[data-bprof],[data-bprofsave],[data-grp],[data-tab],[data-new],[data-edit],[data-mark],[data-week],[data-act],[data-close],[data-del],[data-newsede],[data-tosede],[data-incassa],[data-paga],[data-copytxt],[data-addrow],[data-rmrow],[data-autoalloc],[data-vstato],[data-astato],[data-pnconto],[data-editconto],[data-palato],[data-pasel],[data-abbina],[data-mastrino],[data-addnew],[data-tplrows],[data-turno],[data-pickop],[data-agop],[data-tbedit],[data-copyurl],[data-auth],[data-addscad],[data-rmscad],[data-ricalc],[data-sclato],[data-wiz],[data-wzconto],[data-wzall],[data-wzsave],[data-prsel],[data-prfatt],[data-prfattsel],[data-prpick],[data-ppcrea],[data-ammsel],[data-ammest],[data-ammlettera],[data-copylet],[data-fe],[data-fexml],[data-fecort],[data-fevedi],[data-fesalva],[data-impxok],[data-gara],[data-gfil],[data-gribreg],[data-gribsave],[data-garastato],[data-garaindietro],[data-gpconf],[data-cetog],[data-ceapri],[data-cevista],[data-cedet],[data-ceexp],[data-ceclass],[data-ceclsave],[data-cenuovo],[data-impg],[data-impgfile],[data-impgok],[data-garacalc],[data-garaesito],[data-garacli],[data-gform],[data-gvadd],[data-gvrm],[data-gpadd],[data-gprm],[data-gcsave],[data-gqadd],[data-gqrm],[data-gesave],[data-gksave],[data-gdocadd],[data-gdocrm],[data-gdocup],[data-docup],[data-fopen],[data-ggen],[data-mgen],[data-mup],[data-mrep],[data-mcopy],[data-livadd],[data-livrm]");
   if(!el)return;
   const d=el.dataset;
   if(d.close!==undefined){ if(e.target===el||el.tagName==="BUTTON")closeModal(); return }
@@ -3734,6 +3865,13 @@ document.addEventListener("click",async e=>{
   if(d.auth){authAction(d.auth);return}
   if(d.act==="logout"){await sb.auth.signOut(); location.reload(); return}
   if(d.coll){apriCollab(d.coll);return}
+  if(d.act==="registra"){await registraImpresa(el);return}
+  if(d.gaz){apriGestAzienda(d.gaz);return}
+  if(d.gfiltro){UI.gFiltro=d.gfiltro;render();return}
+  if(d.gmanno){const s=$(`[data-gm="${d.gmanno}"]`), x=$(`[data-gmd="${d.gmanno}"]`); if(s)s.value="attivo"; if(x)x.value=d.fine; return}
+  if(d.act==="gestSalva"){await salvaGestAzienda(el);return}
+  if(d.act==="gestProva"){await prolungaProva(el);return}
+  if(d.act==="gestServ"){await salvaServizio(el);return}
   if(d.act==="collNuovo"){apriCollab(null);return}
   if(d.act==="collSalva"){await salvaCollab(el);return}
   if(d.act==="collElimina"){await eliminaCollab(el);return}
@@ -3906,12 +4044,13 @@ const CFG=window.RP_CONFIG||{};
 let T=[];                 // timbrature caricate (ultimi 62 giorni)
 const AG={};              // agende pubblicate per dipendente (per non riscriverle se uguali)
 const DOMINIO_COLLAB="@utenti.invalid";
-let profilo=null;          // {ruolo:"titolare"} o {ruolo:"collaboratore",nome,utente,moduli}
+let profilo=null, provaGiorni=15;          // {ruolo:"titolare"} o {ruolo:"collaboratore",nome,utente,moduli}
 let me=null, gpsOn=false, recovery=false, authMsg="", authOk="", importBuf=null, docsN=null;
 function scheduleRender(){clearTimeout(scheduleRender._t);scheduleRender._t=setTimeout(()=>{ver++;render()},150)}
 const stripGen=d=>{const x=Object.assign({},d);delete x.generato;return x};
 
 function authView(){
+  if(mode==="registra")return registraView();
   if(mode==="loading")return `<div class="authbox"><h1>Gestione impresa pulizie</h1><p class="muted">Caricamento dei dati…</p></div>`;
   if(mode==="migra")return migraView();
   if(mode==="notowner"&&profilo&&profilo.ruolo==="disattivato")return `<div class="authbox panel"><h1>Accesso disattivato</h1><p>Il tuo accesso al gestionale, ${esc(profilo.nome||"")}, è stato disattivato dal titolare.</p><div class="actions"><button class="btn" data-act="logout">Esci</button></div></div>`;
@@ -3924,7 +4063,7 @@ function authView(){
     <div class="fld"><label for="a_email">Email o nome utente</label><input id="a_email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"><span class="hint">I collaboratori entrano con il nome utente che ha dato loro il titolare.</span></div>
     <div class="fld"><label for="a_pw">Password</label><input id="a_pw" type="password" autocomplete="current-password"></div>${msg}
     <div class="actions"><button class="btn primary" type="submit">Entra</button><button class="btn" type="button" data-auth="signup">Crea account</button><button class="btn ghost" type="button" data-auth="reset">Password dimenticata?</button></div>
-    <p class="note">La prima volta premi "Crea account" con l'email del titolare indicata nello script del database, poi conferma l'email dal messaggio che ricevi.</p></form></div>`;
+    <p class="note">Nuova impresa? Premi "Crea account" con la tua email e scegli una password. Dopo l'accesso registri l'impresa e provi tutto il gestionale gratis.</p></form></div>`;
 }
 function traduci(m){
   m=String(m||"");
@@ -4062,10 +4201,17 @@ async function enter(session){
   if(error&&(error.code==="PGRST202"||/mio_profilo/.test(error.message||""))){ const r=await sb.rpc("is_titolare"); error=r.error; pr={ruolo:r.data?"titolare":null} }
   if(error){ mode="login"; authMsg="Il database non è pronto: hai eseguito lo script schema.sql in Supabase? ("+error.message+")"; return render() }
   profilo=Object.assign({moduli:[]},pr||{});
+  // account nuovo (non membro di nessuna impresa e non dipendente): registra l'impresa
+  if(!profilo.ruolo&&("dipendente" in profilo)&&!profilo.dipendente){
+    try{ const {data}=await sb.from("servizio").select("prova_giorni").maybeSingle(); provaGiorni=(data&&data.prova_giorni)||15 }catch(e){}
+    mode="registra"; return render() }
   if(profilo.ruolo!=="titolare"&&profilo.ruolo!=="collaboratore"){ mode="notowner"; return render() }
-  try{ let {data:imp,error:ie}=await sb.from("impostazioni").select("gps_attivo,moduli").eq("id",1).maybeSingle();
-    if(ie){ ({data:imp}=await sb.from("impostazioni").select("gps_attivo").eq("id",1).maybeSingle()); moduli=[] } else moduli=(imp&&imp.moduli)||[];
-    gpsOn=!!(imp&&imp.gps_attivo); await loadAll(); await loadTimb() }
+  try{ if(multi()){ moduli=(profilo.abbonamenti||[]).map(a=>a.modulo);
+      const {data:imp}=await sb.from("impostazioni").select("gps_attivo").eq("id",1).maybeSingle(); gpsOn=!!(imp&&imp.gps_attivo) }
+    else{ let {data:imp,error:ie}=await sb.from("impostazioni").select("gps_attivo,moduli").eq("id",1).maybeSingle();
+      if(ie){ ({data:imp}=await sb.from("impostazioni").select("gps_attivo").eq("id",1).maybeSingle()); moduli=[] } else moduli=(imp&&imp.moduli)||[];
+      gpsOn=!!(imp&&imp.gps_attivo) }
+    await loadAll(); await loadTimb() }
   catch(e){ mode="login"; authMsg=/PGRST205|42P01/.test(e&&e.code||"")||/does not exist|Could not find the table/i.test(e&&e.message||"")?"Il database va aggiornato: in Supabase apri SQL Editor, incolla lo script supabase/schema_v2.sql del repository e premi Run. Poi ricarica questa pagina.":"Caricamento non riuscito: "+traduci(e.message); return render() }
   docsN=isTit()?await contaDocs():0;
   const vuoto=["clienti","operatori","fornitori","fatture","movimenti","sedi","acquisti","preventivi"].every(c=>!S[c].length);

@@ -18,7 +18,8 @@ I dati stanno nel database Supabase. Il codice di questo repository non contiene
 | `supabase/contabilita.sql` | Contabilità generale: piano dei conti di costo e ricavo, scritture senza movimento di cassa, voce del conto economico su prima nota e acquisti |
 | `supabase/modulo_gare.sql` | Modulo facoltativo Gare d'appalto: tabelle, permessi legati al modulo, spazio file per gli allegati |
 | `supabase/bandi.sql` | Bandi suggeriti: ricerca automatica ogni mattina degli avvisi ANAC dei servizi di pulizia (estensioni `http` e `pg_cron`) |
-| `supabase/collaboratori.sql` | Collaboratori con nome utente e password e permessi per modulo su ogni tabella; va eseguito per ultimo |
+| `supabase/collaboratori.sql` | Collaboratori con nome utente e password e permessi per modulo su ogni tabella; va eseguito dopo i precedenti |
+| `supabase/multiazienda.sql` | Più imprese nello stesso database: registrazione, 15 giorni di prova, abbonamento per moduli, pannello di gestione; va eseguito **per ultimo** |
 | `config.js` | Indirizzo del progetto Supabase e chiave pubblica (anon) |
 | `modelli/` | Modelli Word di base del modulo Gare (giustificazioni dell'offerta, domanda di partecipazione, clausola sociale, CAM, relazione tecnica) |
 | `vendor/` | Librerie Supabase, JSZip, PizZip e docxtemplater (tutte MIT), incluse per non dipendere da CDN esterni |
@@ -33,6 +34,7 @@ I dati stanno nel database Supabase. Il codice di questo repository non contiene
 5. Solo se serve il modulo Gare: nuova query con `supabase/modulo_gare.sql` → **Run**. Il modulo parte attivo; si spegne e si riaccende da Impostazioni → Moduli.
 6. Con il modulo Gare, per i bandi suggeriti: nuova query con `supabase/bandi.sql` → **Run**, poi `select public.cerca_bandi(30);` per la prima ricerca sugli ultimi 30 giorni.
 7. Per i collaboratori: nuova query con `supabase/collaboratori.sql` → **Run**. Va eseguito **per ultimo**: sostituisce le regole "solo titolare" con quelle per modulo. Se rilanci uno degli script precedenti, rilancia poi anche questo.
+8. Per offrire il gestionale a più imprese: nuova query con `supabase/multiazienda.sql` → **Run**. Va eseguito **per ultimo**, dopo `collaboratori.sql`. I dati che ci sono già diventano la prima impresa, protetta e con tutti i moduli attivi fino al 2099; il suo titolare diventa anche gestore del servizio. Prima di lanciarlo fai un backup (Database → Backups). Una volta lanciato, non rilanciare gli script precedenti.
 
 Entrambi gli script si possono rilanciare senza perdere dati. Se rilanci `schema.sql`, rilancia sempre anche `schema_v2.sql` subito dopo: il secondo aggiorna alcune funzioni del primo per farle lavorare sulle nuove tabelle.
 
@@ -57,7 +59,16 @@ Persone dell'ufficio che lavorano nel gestionale solo su alcuni moduli.
 3. Vede la pagina Oggi e solo i suoi moduli; le Impostazioni restano del titolare. Può cambiarsi la password; se la dimentica, il titolare ne imposta una nuova. Disattivato, non entra più e viene fatto uscire dai dispositivi.
 4. I limiti valgono nel database (tabella `permessi_archivi`): clienti, sedi, dipendenti, fornitori e turni li consultano tutti i collaboratori, ma li modifica solo chi ha il modulo relativo; fatture, incassi, contabilità, timbrature e gare restano invisibili a chi non ha quel modulo.
 
-### 6. Dipendenti
+### 6. Più imprese: prova gratuita e abbonamenti
+Con `multiazienda.sql` ogni impresa ha i suoi dati, separati nel database (colonna `azienda_id` su ogni tabella e regole di accesso per impresa).
+1. **Registrazione**: chi apre il gestionale preme **Crea account**, conferma l'email, poi indica ragione sociale e partita IVA e accetta condizioni e accordo sul trattamento dei dati. Se in `config.js` imposti `condizioniUrl` e `privacyUrl`, i due testi diventano link.
+2. **Prova**: per 15 giorni l'impresa ha tutti i moduli. Un banner su Oggi indica i giorni rimasti.
+3. **Moduli in abbonamento**: Base (obbligatorio), Fatturazione, Contabilità (richiede la Fatturazione), Gare d'appalto. Un modulo scaduto resta consultabile ma non modificabile; il blocco vale nel database, non solo nelle schermate.
+4. **Gestione servizio** (Impostazioni → Gestione servizio, solo per i gestori nella tabella `gestori`): elenco delle imprese con filtri, attivazione dei moduli pagati con scadenza (pulsante **1 anno**), proroga della prova, impresa protetta, note, giorni di prova, giorni prima della cancellazione e istruzioni di pagamento mostrate ai titolari nella pagina **Abbonamento**.
+5. **Cancellazione**: ogni notte `pulizia_aziende()` cancella le imprese non protette con tutti i moduli scaduti da più di 60 giorni (impostabile), insieme a tutti i loro dati e allegati.
+6. I collaboratori e l'app dipendenti funzionano come prima, ciascuno dentro la propria impresa. Una stessa partita IVA non si registra due volte.
+
+### 7. Dipendenti
 1. Nella scheda di ogni dipendente compila **Email per l'app dipendenti**.
 2. Manda al dipendente il link dell'app dipendenti. Lui sceglie **Prima volta? Crea account** con quella email, conferma l'email ed entra.
 3. Sul telefono: Android/Chrome → **Installa app**; iPhone/Safari → **Condividi → Aggiungi alla schermata Home**.
